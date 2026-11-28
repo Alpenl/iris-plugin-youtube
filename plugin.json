@@ -1,0 +1,150 @@
+{
+  "id": "community.youtube",
+  "name": "YouTube",
+  "version": "0.0.1",
+  "author": "Iris Community",
+  "description": "独立 YouTube Wasm 沙箱插件（Protocol 2 / ABI 2）：支持 InnerTube 多客户端（ANDROID_VR / IOS / WEB）与 Piped / Invidious 实例双后端容灾、4K60 AV1/VP9 音画分轨与直播 HLS 播放、链接直达解析、多语言字幕自动转 WebVTT、视频章节、Most Replayed 高能热力条、SponsorBlock 广告片段跳过，以及系统凭据库隔离的 Cookie (SAPISIDHASH) / OAuth 令牌登录。",
+  "protocol": 2,
+  "abi": 2,
+  "entry": "plugin.wasm",
+  "permissions": [
+    "read_state",
+    "media_source",
+    "url_resolver",
+    "media_enhance",
+    "secrets",
+    "notifications",
+    "ui_sidebar",
+    "ui_status",
+    "ui_modal",
+    "net_http"
+  ],
+  "network": {
+    "net_public": true,
+    "public_ports": [80, 443, 8080, 8443],
+    "net_hosts": [
+      {"host": "youtube.com", "schemes": ["http", "https"], "ports": [80, 443]},
+      {"host": "*.youtube.com", "schemes": ["http", "https"], "ports": [80, 443]},
+      {"host": "youtu.be", "schemes": ["http", "https"], "ports": [80, 443]},
+      {"host": "youtubei.googleapis.com", "schemes": ["https"], "ports": [443]},
+      {"host": "*.googlevideo.com", "schemes": ["http", "https"], "ports": [80, 443]},
+      {"host": "*.ytimg.com", "schemes": ["http", "https"], "ports": [80, 443]},
+      {"host": "*.ggpht.com", "schemes": ["http", "https"], "ports": [80, 443]},
+      {"host": "*.googleusercontent.com", "schemes": ["https"], "ports": [443]},
+      {"host": "sponsor.ajay.app", "schemes": ["https"], "ports": [443]}
+    ]
+  },
+  "sources": [
+    {
+      "id": "home",
+      "name": "YouTube · 首页与搜索",
+      "subtitle": "首页推荐流与全站视频 / 直播 / 片单 / 频道检索",
+      "icon": "video",
+      "badge": "YouTube",
+      "supports_search": true
+    },
+    {
+      "id": "trending",
+      "name": "YouTube · 热门趋势",
+      "subtitle": "全球及分区时下流行视频榜单",
+      "icon": "video",
+      "badge": "YouTube",
+      "supports_search": true
+    },
+    {
+      "id": "subscriptions",
+      "name": "YouTube · 订阅动态",
+      "subtitle": "已订阅频道最新发布（需登录）",
+      "icon": "video",
+      "badge": "YouTube",
+      "requires_auth": true,
+      "auth_command_id": "login"
+    },
+    {
+      "id": "playlists",
+      "name": "YouTube · 收藏与片单",
+      "subtitle": "稍后观看、顶过的视频与个人片单库（需登录）",
+      "icon": "folder",
+      "badge": "YouTube",
+      "supports_search": true,
+      "requires_auth": true,
+      "auth_command_id": "login"
+    },
+    {
+      "id": "history",
+      "name": "YouTube · 观看历史",
+      "subtitle": "账号云端观看记录游标浏览（需登录）",
+      "icon": "video",
+      "badge": "YouTube",
+      "requires_auth": true,
+      "auth_command_id": "login"
+    },
+    {
+      "id": "live",
+      "name": "YouTube · 正在直播",
+      "subtitle": "热门直播间与实时频道流检索",
+      "icon": "globe",
+      "badge": "YouTube",
+      "supports_search": true
+    }
+  ],
+  "commands": [
+    {
+      "id": "open_target",
+      "title": "YouTube：输入视频 ID / 链接 / 播放列表 / 频道打开…"
+    },
+    {
+      "id": "login",
+      "title": "YouTube：Cookie / OAuth 令牌登录…"
+    },
+    {
+      "id": "configure_backend",
+      "title": "YouTube：配置解析后端与 Piped / Invidious 实例…"
+    },
+    {
+      "id": "toggle_sponsorblock",
+      "title": "YouTube：开关 SponsorBlock 广告跳过区间",
+      "context_menu": true
+    },
+    {
+      "id": "reload_enhancements",
+      "title": "YouTube：刷新当前视频字幕、章节与高能条",
+      "context_menu": true
+    },
+    {
+      "id": "logout",
+      "title": "YouTube：退出当前账号"
+    }
+  ],
+  "url_patterns": [
+    "https://www.youtube.com/watch*",
+    "https://youtube.com/watch*",
+    "https://*.youtube.com/watch*",
+    "https://youtube.com/shorts/*",
+    "https://*.youtube.com/shorts/*",
+    "https://youtube.com/live/*",
+    "https://*.youtube.com/live/*",
+    "https://youtube.com/embed/*",
+    "https://*.youtube.com/embed/*",
+    "https://youtube.com/playlist*",
+    "https://*.youtube.com/playlist*",
+    "https://youtu.be/*",
+    "http://youtu.be/*",
+    "http://www.youtube.com/watch*",
+    "http://youtube.com/watch*"
+  ],
+  "sensitive_keys": [
+    "sapisid",
+    "apisid",
+    "hsid",
+    "ssid",
+    "sid",
+    "__secure-1psid",
+    "__secure-3psid",
+    "__secure-1papisid",
+    "__secure-3papisid",
+    "login_info",
+    "access_token",
+    "refresh_token"
+  ]
+}

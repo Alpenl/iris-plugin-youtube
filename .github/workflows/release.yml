@@ -1,0 +1,157 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish built .irisplugin archive to GitHub Releases
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      plugin_id: ${{ steps.meta.outputs.plugin_id }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.9'
+      - name: Verify release tag and manifest version alignment
+        id: meta
+        shell: bash
+        env:
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+        run: |
+          set -euo pipefail
+          python3 -B package.py --manifest-only-check
+          PLUGIN_ID="$(python3 -B -c 'import json, pathlib; print(json.loads(pathlib.Path("plugin.json").read_text(encoding="utf-8"))["id"])')"
+          MANIFEST_VER="$(python3 -B -c 'import json, pathlib; print(json.loads(pathlib.Path("plugin.json").read_text(encoding="utf-8"))["version"])')"
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            if [[ "$TAG_VER" != "$MANIFEST_VER" ]]; then
+              echo "Tag version ($TAG_VER) does not match plugin.json / Cargo.toml ($MANIFEST_VER)" >&2
+              exit 1
+            fi
+            PUBLISH="true"
+          else
+            PUBLISH="${INPUT_PUBLISH:-false}"
+          fi
+          {
+            echo "version=$MANIFEST_VER"
+            echo "plugin_id=$PLUGIN_ID"
+            echo "publish=$PUBLISH"
+          } >> "$GITHUB_OUTPUT"
+      - name: Install system libmpv for iris-plugin-host dev-dependency tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libmpv-dev pkg-config
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
+          rustup default 1.100.0
+          rustup target add wasm32-unknown-unknown
+      - name: Run quality gates and build reproducible .irisplugin package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --release -- -D warnings
+          cargo test --locked
+          python3 -B package.py --locked --verify-reproducible --versioned-copy --output "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.meta.outputs.plugin_id }}-v${{ steps.meta.outputs.version }}
+          path: |
+            ${{ runner.temp }}/dist/*.irisplugin
+            ${{ runner.temp }}/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    if: needs.build.outputs.publish == 'true'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PLUGIN_ID: ${{ needs.build.outputs.plugin_id }}
+      PLUGIN_VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.9'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.build.outputs.plugin_id }}-v${{ needs.build.outputs.version }}
+          path: ${{ runner.temp }}/release-assets
+      - name: Verify SHA-256 checksums and publish GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release-assets"
+          sha256sum -c SHA256SUMS
+          TAG="v${PLUGIN_VERSION}"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          python3 -B - "$GITHUB_WORKSPACE/plugin.json" "$RUNNER_TEMP/release-assets/SHA256SUMS" "$NOTES" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          sums = Path(sys.argv[2]).read_text(encoding="utf-8").strip()
+          perms = ", ".join(f"`{p}`" for p in manifest.get("permissions", []))
+          lines = [
+              f"## {manifest['name']} (`{manifest['id']}`) v{manifest['version']}",
+              "",
+              manifest.get("description", ""),
+              "",
+              "### 兼容与沙箱信息",
+              f"- **插件 ID**: `{manifest['id']}`",
+              f"- **协议 / ABI**: Protocol `{manifest['protocol']}` / ABI `{manifest['abi']}`（适配 Iris `v0.0.3+`）",
+              f"- **申请权限**: {perms}",
+              "",
+              "### 安装方式",
+              f"1. 下载下方 `{manifest['id']}.irisplugin`（或带版本号的 `{manifest['id']}-v{manifest['version']}.irisplugin`）。",
+              "2. 打开 **Iris → 设置 → 插件 → 安装插件包**，选择该 `.irisplugin` 文件并在权限审查弹窗中确认启用。",
+              "",
+              "### SHA-256 校验和",
+              "```text",
+              sums,
+              "```",
+              "",
+          ]
+          Path(sys.argv[3]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" ./*.irisplugin ./SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" ./*.irisplugin ./SHA256SUMS \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "${PLUGIN_ID} ${TAG}" \
+              --notes-file "$NOTES"
+          fi
