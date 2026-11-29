@@ -77,15 +77,6 @@ fn fetch_loopback_range(
 #[test]
 #[ignore = "live network E2E test against real YouTube & SponsorBlock servers"]
 fn real_wasm_plugin_browses_resolves_and_streams_real_youtube_in_plugin_host() {
-    // Sync default host proxy mode (`System`) with `fake_ip_doh_fallback = false` (default):
-    // verifies that `PluginHost` + `iris-base` handle both system proxies and TUN Fake-IP
-    // out of the box without any manual DoH toggle or plugin-side workarounds!
-    iris_base::net::http_client::proxy::set_proxy_config(
-        iris_base::net::http_client::proxy::ProxyMode::System,
-        "",
-    )
-    .unwrap();
-
     let plugin_id = "community.youtube";
     let pkg_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("dist")
@@ -176,6 +167,55 @@ fn real_wasm_plugin_browses_resolves_and_streams_real_youtube_in_plugin_host() {
             .len(),
         1
     );
+
+    // 1b. Unauthenticated `home` (`query: None`), `trending` (`query: None`), and `live` (`query: None`)!
+    for feed_source in ["home", "trending", "live"] {
+        let (feed_view, feed_req) = manager
+            .browse(
+                plugin_id,
+                BrowseTarget {
+                    source: feed_source.into(),
+                    folder: None,
+                    query: None,
+                    filters: BTreeMap::new(),
+                },
+            )
+            .unwrap_or_else(|e| panic!("issue live browse for {feed_source}: {e:?}"));
+        let mut feed_page = None;
+        let feed_deadline = Instant::now() + Duration::from_secs(35);
+        while feed_page.is_none() {
+            assert!(
+                Instant::now() < feed_deadline,
+                "timed out on unauthenticated {feed_source} browse"
+            );
+            for notice in manager.poll().notices {
+                match notice {
+                    Notice::Page { page, .. } if page.view == feed_view => {
+                        feed_page = Some(page);
+                    }
+                    Notice::Error {
+                        request: Some(r),
+                        code,
+                        message,
+                        ..
+                    } if r == feed_req => {
+                        panic!("live {feed_source} browse failed: {code:?} message={message:?}");
+                    }
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let fp = &feed_page.unwrap().page;
+        println!(
+            "[OK] Unauthenticated `{feed_source}` browse returned {} entries",
+            fp.entries.len()
+        );
+        assert!(
+            !fp.entries.is_empty(),
+            "unauthenticated `{feed_source}` feed must return non-empty entries"
+        );
+    }
 
     // 2. Live Search + Continuation Pagination against real YouTube!
     let (view_id, req_id) = manager

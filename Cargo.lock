@@ -1012,16 +1012,16 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
 name = "iris-api"
-version = "0.0.3"
-source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.3#061c934f4caf20a13d9cad04d0526a3a89859a76"
+version = "0.0.4"
+source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.4#a6aa62c72d489572a7ffb5adb528a66514b8557a"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "iris-base"
-version = "0.0.3"
-source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.3#061c934f4caf20a13d9cad04d0526a3a89859a76"
+version = "0.0.4"
+source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.4#a6aa62c72d489572a7ffb5adb528a66514b8557a"
 dependencies = [
  "anyhow",
  "base64",
@@ -1038,8 +1038,8 @@ dependencies = [
 
 [[package]]
 name = "iris-core"
-version = "0.0.3"
-source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.3#061c934f4caf20a13d9cad04d0526a3a89859a76"
+version = "0.0.4"
+source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.4#a6aa62c72d489572a7ffb5adb528a66514b8557a"
 dependencies = [
  "anyhow",
  "base64",
@@ -1062,13 +1062,13 @@ dependencies = [
 
 [[package]]
 name = "iris-mpv"
-version = "0.0.3"
-source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.3#061c934f4caf20a13d9cad04d0526a3a89859a76"
+version = "0.0.4"
+source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.4#a6aa62c72d489572a7ffb5adb528a66514b8557a"
 
 [[package]]
 name = "iris-plugin-host"
-version = "0.0.3"
-source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.3#061c934f4caf20a13d9cad04d0526a3a89859a76"
+version = "0.0.4"
+source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.4#a6aa62c72d489572a7ffb5adb528a66514b8557a"
 dependencies = [
  "aes",
  "anyhow",
@@ -1101,8 +1101,8 @@ dependencies = [
 
 [[package]]
 name = "iris-plugin-sdk"
-version = "0.0.3"
-source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.3#061c934f4caf20a13d9cad04d0526a3a89859a76"
+version = "0.0.4"
+source = "git+https://github.com/Alpenl/iris.git?tag=v0.0.4#a6aa62c72d489572a7ffb5adb528a66514b8557a"
 dependencies = [
  "iris-api",
  "serde",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "iris-plugin-youtube"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "iris-api",
  "iris-base",

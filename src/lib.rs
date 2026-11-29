@@ -69,10 +69,12 @@ pub(crate) enum HttpFlow {
         video_id: String,
         variant: Option<String>,
         origin_grant: Option<Id>,
+        prior_error: Option<String>,
     },
     EnhancePlayer {
         media: Id,
         video_id: String,
+        client: InnerTubeClient,
     },
     InnerTubeNext {
         media: Id,

@@ -1,11 +1,11 @@
 # YouTube 插件（`community.youtube` · Protocol 2 / ABI 2）
 
-面向 [Iris](https://github.com/Alpenl/iris)（`v0.0.3+`）的**独立 Wasm 沙箱插件**，完全基于公开的 `iris-plugin-sdk` 构建，零主体代码侵入。
+面向 [Iris](https://github.com/Alpenl/iris)（`v0.0.4+`）的**独立 Wasm 沙箱插件**，完全基于公开的 `iris-plugin-sdk` 构建，零主体代码侵入。
 
 ## 核心特性
 
 1. **双后端多客户端容灾流解析**：
-   - 默认走原生 **YouTube InnerTube 多客户端级联**（`ANDROID_VR` 免 JS 签名直出 4K60 VP9/AV1 分轨流 → `IOS` 客户端与自适应 HLS → 已登录 `WEB` 客户端 → 自动回退 **Piped / Invidious** 实例）。
+   - 默认走原生 **YouTube InnerTube 多客户端级联**（`ANDROID` 免 JS 签名直出 4K60 VP9/AV1 分轨流 → `IOS` 客户端与自适应 HLS → 已登录 `WEB` 客户端 → 仅在用户显式配置自定义 **Piped / Invidious** 实例时自动回退）。
    - 支持切换为优先使用公共或局域网自建的 **Piped / Invidious** 实例；配置内网地址（如 `http://192.168.1.x:3000`）时，自动接入 Iris 宿主的 `OriginLookup` + `RequestOrigin` 私网授权闭环（局域网地址自动直连不绕行代理）。
 2. **最高 4K60 音画分轨与直播 HLS**：
    - 点播视频通过 `DirectHttp` 主视频流 + 多语言/原声 `Attachment` 独立高码率 Opus/AAC 音轨合成播放，并提供画质/编码切换菜单（`4K60` / `2K` / `1080P` / `720P` / `纯音频`）。
@@ -24,7 +24,7 @@
 
 1. 前往本仓库 **Releases** 页面下载最新版的 `community.youtube.irisplugin`（并提供 `SHA256SUMS` 校验）。
 2. 打开 **Iris → 设置 → 插件 → 安装插件包**，选择 `community.youtube.irisplugin` 并确认权限审查。
-3. 若处于代理或透明网关（TUN / Fake-IP）网络环境，Iris `v0.0.3+` 内核已内置系统/自定义代理（`HTTP CONNECT` / `SOCKS5h`）与受限域名自动 DoH 解析，无需插件额外配置。
+3. 若处于代理或透明网关（Surge / Clash TUN Fake-IP / NAT64）网络环境，Iris `v0.0.4+` 内核已自动跟随操作系统代理与虚拟网卡路由，零网络配置开箱即用。
 
 ## 本地开发与可重现打包
 

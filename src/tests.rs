@@ -359,7 +359,7 @@ fn split_track_4k_dash_subtitles_heatmap_chapters_and_sponsorblock_work() {
     let mut plugin = YoutubePlugin::default();
     let mut host = MockHost::default();
 
-    // 1. Resolve URL via ANDROID_VR -> 4K60 VP9 video + Opus default audio.
+    // 1. Resolve URL via ANDROID -> 4K60 VP9 video + Opus default audio.
     plugin
         .event(
             win(HostEvent::ResolveUrl {
@@ -570,10 +570,83 @@ fn split_track_4k_dash_subtitles_heatmap_chapters_and_sponsorblock_work() {
 }
 
 #[test]
-fn player_auto_falls_back_from_android_vr_to_ios_to_piped_and_private_origin_consent() {
+fn player_auto_falls_back_from_android_to_ios_to_custom_piped_and_private_origin_consent() {
     let mut plugin = YoutubePlugin::default();
     let mut host = MockHost::default();
 
+    // Verify unauthenticated `home` and retired `trending` use InnerTube discovery `/search`
+    // directly instead of hitting `FEwhat_to_watch` / `FEtrending` or dead `pipedapi.kavin.rocks`.
+    plugin
+        .event(
+            win(HostEvent::SourceBrowse {
+                request_id: Id(80),
+                source_id: "home".into(),
+                folder_id: None,
+                page: None,
+                query: None,
+                filters: BTreeMap::new(),
+            }),
+            &mut host,
+            1_730_000_000_000,
+        )
+        .unwrap();
+    let (_, home_task) = host.pop();
+    assert!(matches!(
+        home_task,
+        Task::HttpStart { ref url, .. } if url.contains("/youtubei/v1/search")
+    ));
+
+    plugin
+        .event(
+            win(HostEvent::SourceBrowse {
+                request_id: Id(81),
+                source_id: "trending".into(),
+                folder_id: None,
+                page: None,
+                query: None,
+                filters: BTreeMap::new(),
+            }),
+            &mut host,
+            1_730_000_000_000,
+        )
+        .unwrap();
+    let (_, trending_task) = host.pop();
+    assert!(matches!(
+        trending_task,
+        Task::HttpStart { ref url, .. } if url.contains("/youtubei/v1/search")
+    ));
+
+    // Default `Auto` mode without custom instance surfaces InnerTube errors directly
+    // without calling `pipedapi.kavin.rocks` (which returns Cloudflare 403).
+    plugin
+        .event(
+            win(HostEvent::SourceResolve {
+                request_id: Id(85),
+                source_id: "home".into(),
+                folder_id: None,
+                entry_id: "video:dQw4w9WgXcQ".into(),
+                variant: None,
+            }),
+            &mut host,
+            1_730_000_000_000,
+        )
+        .unwrap();
+    let (op_a, _) = host.pop();
+    let blocked =
+        br#"{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm"}}"#;
+    assert!(feed_http(&mut plugin, &mut host, op_a, 200, blocked).is_empty());
+    let (op_i, _) = host.pop();
+    let no_piped_err = feed_http(&mut plugin, &mut host, op_i, 403, b"{}");
+    assert!(matches!(
+        no_piped_err.first(),
+        Some(HostCommand::SourceError {
+            request_id: Id(85),
+            ..
+        })
+    ));
+
+    // When a custom public Piped instance IS configured, `Auto` mode falls back to it!
+    plugin.prefs.custom_instance = "https://piped.myinstance.example".into();
     plugin
         .event(
             win(HostEvent::SourceResolve {
@@ -588,14 +661,12 @@ fn player_auto_falls_back_from_android_vr_to_ios_to_piped_and_private_origin_con
         )
         .unwrap();
 
-    // 1. ANDROID_VR returns LOGIN_REQUIRED -> automatically advances to IOS!
+    // 1. ANDROID returns LOGIN_REQUIRED -> automatically advances to IOS!
     let (vr_op, _) = host.pop();
-    let blocked =
-        br#"{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm"}}"#;
     let cmds1 = feed_http(&mut plugin, &mut host, vr_op, 200, blocked);
     assert!(cmds1.is_empty());
 
-    // 2. IOS also fails -> automatically advances to Piped fallback instance!
+    // 2. IOS also fails -> automatically advances to configured Piped fallback instance!
     let (ios_op, _) = host.pop();
     let cmds2 = feed_http(&mut plugin, &mut host, ios_op, 403, b"{}");
     assert!(cmds2.is_empty());
@@ -605,7 +676,7 @@ fn player_auto_falls_back_from_android_vr_to_ios_to_piped_and_private_origin_con
     let Task::HttpStart { url, .. } = piped_task else {
         panic!("expected Piped GET");
     };
-    assert!(url.contains("/streams/dQw4w9WgXcQ"));
+    assert_eq!(url, "https://piped.myinstance.example/streams/dQw4w9WgXcQ");
     let piped_body = json!({
         "title": "Fallback Resolved Video",
         "uploader": "Fallback Channel",

@@ -1,11 +1,10 @@
-//! YouTube InnerTube v1 client profiles (`ANDROID_VR`, `IOS`, `WEB`), request
+//! YouTube InnerTube v1 client profiles (`ANDROID`, `IOS`, `WEB`), request
 //! builders, and bounded recursive renderer parsers for Browse, Search, Player,
 //! and Next endpoints.
 
 use crate::{
     auth::{
-        ANDROID_VR_USER_AGENT, IOS_USER_AGENT, Preferences, StoredSession, WEB_ORIGIN,
-        WEB_USER_AGENT,
+        ANDROID_USER_AGENT, IOS_USER_AGENT, Preferences, StoredSession, WEB_ORIGIN, WEB_USER_AGENT,
     },
     playback::{
         AudioTrackCandidate, CaptionTrackMeta, PlayerData, VideoTrackCandidate,
@@ -30,7 +29,7 @@ const MAX_PARSE_DEPTH: usize = 48;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InnerTubeClient {
-    AndroidVr,
+    Android,
     Ios,
     Web,
 }
@@ -38,7 +37,7 @@ pub enum InnerTubeClient {
 impl InnerTubeClient {
     pub fn user_agent(self) -> &'static str {
         match self {
-            Self::AndroidVr => ANDROID_VR_USER_AGENT,
+            Self::Android => ANDROID_USER_AGENT,
             Self::Ios => IOS_USER_AGENT,
             Self::Web => WEB_USER_AGENT,
         }
@@ -46,7 +45,7 @@ impl InnerTubeClient {
 
     fn client_id(self) -> &'static str {
         match self {
-            Self::AndroidVr => "28",
+            Self::Android => "3",
             Self::Ios => "5",
             Self::Web => "1",
         }
@@ -54,8 +53,8 @@ impl InnerTubeClient {
 
     fn client_version(self) -> &'static str {
         match self {
-            Self::AndroidVr => "1.61.48",
-            Self::Ios => "20.03.02",
+            Self::Android => "20.10.38",
+            Self::Ios => "20.10.4",
             Self::Web => "2.20250220.01.00",
         }
     }
@@ -67,15 +66,13 @@ impl InnerTubeClient {
             "US"
         };
         match self {
-            Self::AndroidVr => json!({
+            Self::Android => json!({
                 "client": {
-                    "clientName": "ANDROID_VR",
+                    "clientName": "ANDROID",
                     "clientVersion": self.client_version(),
-                    "androidSdkVersion": 32,
-                    "deviceMake": "Oculus",
-                    "deviceModel": "Quest 3",
+                    "androidSdkVersion": 34,
                     "osName": "Android",
-                    "osVersion": "12L",
+                    "osVersion": "14",
                     "hl": "zh-CN",
                     "gl": gl,
                     "utcOffsetMinutes": 480
@@ -88,7 +85,7 @@ impl InnerTubeClient {
                     "deviceMake": "Apple",
                     "deviceModel": "iPhone16,2",
                     "osName": "iPhone",
-                    "osVersion": "18.2.1.22C161",
+                    "osVersion": "18.3.2.22D82",
                     "hl": "zh-CN",
                     "gl": gl,
                     "utcOffsetMinutes": 480
@@ -150,6 +147,51 @@ pub struct InnerTubeRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub is_search: bool,
+}
+
+pub fn build_discovery_search_request(
+    source_id: &str,
+    session: &StoredSession,
+    prefs: &Preferences,
+    now_secs: u64,
+) -> InnerTubeRequest {
+    let zh_region = matches!(
+        prefs.region.to_ascii_uppercase().as_str(),
+        "CN" | "TW" | "HK" | "MO" | "SG"
+    );
+    let (query, params) = match source_id {
+        "live" => ("live news music gaming", Some("EgJAAQ==")),
+        "trending" => (
+            if zh_region {
+                "热门 4K 音乐 科技 纪录片 影视"
+            } else {
+                "trending 4K music tech documentary gaming"
+            },
+            Some("EgIQAQ=="),
+        ),
+        _ => (
+            if zh_region {
+                "精选 4K HDR 音乐 科技 自然 动画"
+            } else {
+                "4K HDR nature music tech open movie"
+            },
+            Some("EgIQAQ=="),
+        ),
+    };
+    let mut payload = json!({
+        "context": InnerTubeClient::Web.context_json(&prefs.region),
+        "query": query,
+    });
+    if let Some(p) = params {
+        payload["params"] = Value::String(p.into());
+    }
+    InnerTubeRequest {
+        url: format!("{INNERTUBE_BASE}/search?prettyPrint=false"),
+        headers: InnerTubeClient::Web.headers(session, session.is_authenticated(), now_secs),
+        body: serde_json::to_vec(&payload).unwrap_or_default(),
+        is_search: true,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -169,19 +211,20 @@ pub fn plan_browse_or_search(
     }
 
     if let Some(cont) = cursor.and_then(|c| c.strip_prefix("it:")) {
-        let endpoint = if let Some(search_tok) = cont.strip_prefix("search:") {
-            ("search", search_tok)
+        let (endpoint, token, is_search) = if let Some(search_tok) = cont.strip_prefix("search:") {
+            ("search", search_tok, true)
         } else {
-            ("browse", cont)
+            ("browse", cont, false)
         };
         let payload = json!({
             "context": InnerTubeClient::Web.context_json(&prefs.region),
-            "continuation": endpoint.1,
+            "continuation": token,
         });
         return Ok(InnerTubeRequest {
-            url: format!("{INNERTUBE_BASE}/{}?prettyPrint=false", endpoint.0),
+            url: format!("{INNERTUBE_BASE}/{endpoint}?prettyPrint=false"),
             headers: InnerTubeClient::Web.headers(session, true, now_secs),
             body: serde_json::to_vec(&payload).unwrap_or_default(),
+            is_search,
         });
     }
 
@@ -210,6 +253,7 @@ pub fn plan_browse_or_search(
             url: format!("{INNERTUBE_BASE}/search?prettyPrint=false"),
             headers: InnerTubeClient::Web.headers(session, session.is_authenticated(), now_secs),
             body: serde_json::to_vec(&payload).unwrap_or_default(),
+            is_search: true,
         });
     }
 
@@ -238,25 +282,24 @@ pub fn plan_browse_or_search(
             url: format!("{INNERTUBE_BASE}/browse?prettyPrint=false"),
             headers: InnerTubeClient::Web.headers(session, session.is_authenticated(), now_secs),
             body: serde_json::to_vec(&payload).unwrap_or_default(),
+            is_search: false,
         });
     }
 
-    if source_id == "live" {
-        let payload = json!({
-            "context": InnerTubeClient::Web.context_json(&prefs.region),
-            "query": "live news music gaming",
-            "params": "EgJAAQ==",
-        });
-        return Ok(InnerTubeRequest {
-            url: format!("{INNERTUBE_BASE}/search?prettyPrint=false"),
-            headers: InnerTubeClient::Web.headers(session, session.is_authenticated(), now_secs),
-            body: serde_json::to_vec(&payload).unwrap_or_default(),
-        });
+    // YouTube retired `FEtrending` globally (HTTP 400) and blanks `FEwhat_to_watch`
+    // (`feedNudgeRenderer`) for unauthenticated visitors; serve a rich InnerTube
+    // discovery search feed directly instead of failing over to third-party Piped.
+    if source_id == "live"
+        || source_id == "trending"
+        || (source_id == "home" && !session.is_authenticated())
+    {
+        return Ok(build_discovery_search_request(
+            source_id, session, prefs, now_secs,
+        ));
     }
 
     let browse_id = match source_id {
         "home" => "FEwhat_to_watch",
-        "trending" => "FEtrending",
         "subscriptions" => "FEsubscriptions",
         "playlists" => "FElibrary",
         "history" => "FEhistory",
@@ -270,6 +313,7 @@ pub fn plan_browse_or_search(
         url: format!("{INNERTUBE_BASE}/browse?prettyPrint=false"),
         headers: InnerTubeClient::Web.headers(session, true, now_secs),
         body: serde_json::to_vec(&payload).unwrap_or_default(),
+        is_search: false,
     })
 }
 
@@ -295,6 +339,7 @@ pub fn build_player_request(
         url: format!("{INNERTUBE_BASE}/player?prettyPrint=false"),
         headers: client.headers(session, include_auth, now_secs),
         body: serde_json::to_vec(&payload).unwrap_or_default(),
+        is_search: false,
     }
 }
 
@@ -316,6 +361,7 @@ pub fn build_next_request(
         url: format!("{INNERTUBE_BASE}/next?prettyPrint=false"),
         headers: InnerTubeClient::Web.headers(session, session.is_authenticated(), now_secs),
         body: serde_json::to_vec(&payload).unwrap_or_default(),
+        is_search: false,
     }
 }
 
@@ -331,6 +377,7 @@ pub fn build_account_menu_request(
         url: format!("{INNERTUBE_BASE}/account/account_menu?prettyPrint=false"),
         headers: InnerTubeClient::Web.headers(session, true, now_secs),
         body: serde_json::to_vec(&payload).unwrap_or_default(),
+        is_search: false,
     }
 }
 
@@ -973,7 +1020,7 @@ pub fn parse_player_response(
                 .map(|s| sanitize_text(&s, 80))
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| lang.clone());
-            // Keep signed YouTube timedtext URLs intact (`ANDROID_VR`/`IOS` return `srv3` XML,
+            // Keep signed YouTube timedtext URLs intact (`ANDROID`/`IOS` return `srv3`/`transcript` XML,
             // `WEB` returns XML or `json3`) so `sparams` signatures are never invalidated.
             let url = if base_url.contains("fmt=")
                 || base_url.contains("sparams=")

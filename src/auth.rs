@@ -9,9 +9,10 @@ use url::Url;
 
 pub const WEB_ORIGIN: &str = "https://www.youtube.com";
 pub const WEB_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
-pub const ANDROID_VR_USER_AGENT: &str = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+pub const ANDROID_USER_AGENT: &str =
+    "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
 pub const IOS_USER_AGENT: &str =
-    "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)";
+    "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 
 pub const DEFAULT_FALLBACK_INSTANCE: &str = "https://pipedapi.kavin.rocks";
 
@@ -105,6 +106,17 @@ impl Default for Preferences {
             custom_instance: default_instance(),
             region: default_region(),
         }
+    }
+}
+
+impl Preferences {
+    /// Returns `true` only when the user explicitly configured a non-default
+    /// Piped / Invidious instance URL (preventing automatic fallback to dead
+    /// public `pipedapi.kavin.rocks` behind Cloudflare Bot Fight Mode).
+    pub fn has_custom_fallback_instance(&self) -> bool {
+        let trimmed = self.custom_instance.trim().trim_end_matches('/');
+        let default_base = DEFAULT_FALLBACK_INSTANCE.trim_end_matches('/');
+        !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(default_base)
     }
 }
 

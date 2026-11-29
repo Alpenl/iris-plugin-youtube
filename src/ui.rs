@@ -63,7 +63,7 @@ pub fn sync_window_ui(
         });
     } else {
         account_widgets.push(Widget::Label {
-            text: "未登录（默认通过 ANDROID_VR / IOS InnerTube 免登录直连 4K60 与直播；导入 Cookie 或 OAuth 令牌后可解锁订阅动态、个人片单与观看历史）".into(),
+            text: "未登录（默认通过 ANDROID / IOS InnerTube 免登录直连 4K60 与直播；导入 Cookie 或 OAuth 令牌后可解锁订阅动态、个人片单与观看历史）".into(),
             muted: true,
             mono: false,
         });

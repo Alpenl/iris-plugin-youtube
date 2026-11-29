@@ -1,5 +1,5 @@
 //! Async HTTP completion pipelines, multi-client player fallback
-//! (`ANDROID_VR` -> `IOS` -> `WEB` -> Piped/Invidious), WebVTT subtitle
+//! (`ANDROID` -> `IOS` -> `WEB` -> custom Piped/Invidious), WebVTT subtitle
 //! artifact staging, SponsorBlock + Next timeline assembly, and private
 //! instance `OriginLookup` / `RequestOrigin` consent orchestration.
 
@@ -134,11 +134,7 @@ impl YoutubePlugin {
             }
         };
 
-        let is_search = query.as_deref().is_some_and(|q| !q.trim().is_empty())
-            || source_id == "live"
-            || cursor
-                .as_deref()
-                .is_some_and(|c| c.starts_with("it:search:"));
+        let is_search = req.is_search;
 
         if let Err(e) = self.start_http(
             state,
@@ -275,7 +271,7 @@ impl YoutubePlugin {
             video_id,
             playlist_id,
             variant,
-            InnerTubeClient::AndroidVr,
+            InnerTubeClient::Android,
             host,
             now_secs,
         )
@@ -377,6 +373,7 @@ impl YoutubePlugin {
                 video_id,
                 variant,
                 origin_grant: grant,
+                prior_error: prior_error.clone(),
             },
             host,
         ) {
@@ -421,11 +418,11 @@ impl YoutubePlugin {
                 cmds.push(meta_cmd);
             }
         } else {
-            // URL opened directly without warm cache: fetch captions via InnerTube Player (`AndroidVr`).
+            // URL opened directly without warm cache: fetch captions via InnerTube Player (`Android` -> `Ios`).
             let p_req = innertube::build_player_request(
                 video_id,
                 None,
-                InnerTubeClient::AndroidVr,
+                InnerTubeClient::Android,
                 &self.session,
                 &self.prefs,
                 now_secs,
@@ -442,6 +439,7 @@ impl YoutubePlugin {
                 HttpFlow::EnhancePlayer {
                     media,
                     video_id: video_id.to_owned(),
+                    client: InnerTubeClient::Android,
                 },
                 host,
             );
@@ -755,9 +753,54 @@ impl YoutubePlugin {
                 };
 
                 match parsed {
+                    Ok(page)
+                        if page.entries.is_empty()
+                            && source_id == "home"
+                            && !is_search
+                            && folder_id.is_none()
+                            && cursor.is_none() =>
+                    {
+                        let disc_req = innertube::build_discovery_search_request(
+                            "home",
+                            &self.session,
+                            &self.prefs,
+                            now_secs,
+                        );
+                        if self
+                            .start_http(
+                                state,
+                                "POST",
+                                disc_req.url,
+                                disc_req.headers,
+                                Some(&disc_req.body),
+                                true,
+                                None,
+                                Some(request_id),
+                                HttpFlow::InnerTubeBrowse {
+                                    account_epoch: self.account_epoch,
+                                    request_id,
+                                    source_id,
+                                    folder_id: None,
+                                    cursor: None,
+                                    query: None,
+                                    filters,
+                                    is_search: true,
+                                },
+                                host,
+                            )
+                            .is_ok()
+                        {
+                            return Vec::new();
+                        }
+                        vec![HostCommand::ProvideSourcePage {
+                            request_id,
+                            page: Box::new(page),
+                        }]
+                    }
                     Ok(mut page)
                         if !page.entries.is_empty()
                             || self.prefs.backend_mode == BackendMode::InnerTube
+                            || !self.prefs.has_custom_fallback_instance()
                             || matches!(
                                 source_id.as_str(),
                                 "subscriptions" | "playlists" | "history"
@@ -777,10 +820,14 @@ impl YoutubePlugin {
                             page: Box::new(page),
                         }]
                     }
-                    Ok(_) | Err(_) if self.prefs.backend_mode == BackendMode::Auto => self
-                        .start_fallback_browse(
+                    Ok(_) | Err(_)
+                        if self.prefs.backend_mode == BackendMode::Auto
+                            && self.prefs.has_custom_fallback_instance() =>
+                    {
+                        self.start_fallback_browse(
                             state, request_id, source_id, folder_id, None, query, host,
-                        ),
+                        )
+                    }
                     Err(message) => vec![HostCommand::SourceError {
                         request_id,
                         message,
@@ -904,12 +951,16 @@ impl YoutubePlugin {
                 video_id,
                 variant,
                 origin_grant,
-                ..
+                prior_error,
             } => {
                 if !(200..300).contains(&status) {
+                    let message = match prior_error {
+                        Some(prior) => format!("{prior}（备用实例返回 HTTP {status}）"),
+                        None => format!("备用实例流解析返回 HTTP {status}"),
+                    };
                     return vec![HostCommand::SourceError {
                         request_id,
-                        message: format!("备用实例流解析返回 HTTP {status}"),
+                        message,
                     }];
                 }
                 match serde_json::from_slice::<Value>(&body)
@@ -930,16 +981,48 @@ impl YoutubePlugin {
                     }],
                 }
             }
-            HttpFlow::EnhancePlayer { media, video_id } => {
-                if state.active_media != Some(media) || !(200..300).contains(&status) {
+            HttpFlow::EnhancePlayer {
+                media,
+                video_id,
+                client,
+            } => {
+                if state.active_media != Some(media) {
                     return Vec::new();
                 }
-                let Ok(json) = serde_json::from_slice::<Value>(&body) else {
-                    return Vec::new();
-                };
-                let Ok(data) =
-                    innertube::parse_player_response(&json, &video_id, InnerTubeClient::AndroidVr)
-                else {
+                let parsed = (200..300)
+                    .contains(&status)
+                    .then(|| serde_json::from_slice::<Value>(&body).ok())
+                    .flatten()
+                    .and_then(|json| {
+                        innertube::parse_player_response(&json, &video_id, client).ok()
+                    });
+                let Some(data) = parsed else {
+                    if client == InnerTubeClient::Android {
+                        let p_req = innertube::build_player_request(
+                            &video_id,
+                            None,
+                            InnerTubeClient::Ios,
+                            &self.session,
+                            &self.prefs,
+                            now_secs,
+                        );
+                        let _ = self.start_http(
+                            state,
+                            "POST",
+                            p_req.url,
+                            p_req.headers,
+                            Some(&p_req.body),
+                            true,
+                            None,
+                            None,
+                            HttpFlow::EnhancePlayer {
+                                media,
+                                video_id,
+                                client: InnerTubeClient::Ios,
+                            },
+                            host,
+                        );
+                    }
                     return Vec::new();
                 };
                 if state.active_chapters.is_empty() && !data.chapters.is_empty() {
@@ -1041,7 +1124,7 @@ impl YoutubePlugin {
         now_secs: u64,
     ) -> Vec<HostCommand> {
         let next_client = match failed_client {
-            InnerTubeClient::AndroidVr => Some(InnerTubeClient::Ios),
+            InnerTubeClient::Android => Some(InnerTubeClient::Ios),
             InnerTubeClient::Ios if self.session.is_authenticated() => Some(InnerTubeClient::Web),
             _ => None,
         };
@@ -1059,7 +1142,8 @@ impl YoutubePlugin {
                 now_secs,
             );
         }
-        if self.prefs.backend_mode == BackendMode::Auto {
+        if self.prefs.backend_mode == BackendMode::Auto && self.prefs.has_custom_fallback_instance()
+        {
             return self.start_fallback_player(
                 state,
                 request_id,
@@ -1138,6 +1222,7 @@ impl YoutubePlugin {
                 ..
             } => {
                 if self.prefs.backend_mode == BackendMode::Auto
+                    && self.prefs.has_custom_fallback_instance()
                     && !matches!(
                         source_id.as_str(),
                         "subscriptions" | "playlists" | "history"
