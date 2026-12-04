@@ -820,3 +820,21 @@ fn xml_transcript_entities_convert_to_clean_webvtt() {
     assert_eq!(heat[0].end_ms.0, 2120);
     assert_eq!(heat[1].intensity, 91);
 }
+
+#[test]
+fn host_events_with_v012_rich_playback_snapshot_and_future_fields_decode_cleanly() {
+    let raw_events = [
+        r#"{"event":"window","window":"1","generation":{"media":"1","seek":"0","context":"0"},"body":{"event":"window_opened","snapshot":{"media":"1","uri":null,"title":null,"kind":"video","position":0.0,"duration":120.0,"paused":false,"volume":100.0,"muted":false,"speed":1.0,"favorite":false,"chapter":null,"is_live":false,"buffering":false,"tracks":[{"id":1,"kind":"audio","title":"English","lang":"en","codec":"opus","selected":true,"external":false,"future_track_flag":1}],"video_width":3840,"video_height":2160,"hwdec":"videotoolbox","subs_visible":true,"sub_delay":0.0,"fullscreen":false,"ab_start":null,"ab_end":null,"future_snapshot_field":true}},"future_envelope_field":1}"#,
+        r#"{"event":"window","window":"1","generation":{"media":"1","seek":"0","context":"0"},"body":{"event":"command","id":"toggle_sponsorblock","snapshot":{"media":"1","uri":"https://www.youtube.com/watch?v=aqz-KE-bpKQ","title":"Demo","kind":"video","position":12.5,"duration":120.0,"paused":false,"volume":80.0,"muted":false,"speed":1.25,"favorite":true,"chapter":0,"is_live":false,"buffering":false,"tracks":[],"video_width":1920,"video_height":1080,"hwdec":null,"subs_visible":false,"sub_delay":0.0,"fullscreen":true,"ab_start":5.0,"ab_end":30.0}}}"#,
+    ];
+    let mut plugin = YoutubePlugin::default();
+    let mut host = MockHost::default();
+    for raw in raw_events {
+        let ev: HostEvent<Value> =
+            iris_plugin_sdk::json::decode(raw.as_bytes(), iris_plugin_sdk::api::v2::MESSAGE_LIMIT)
+                .expect("v0.0.12 host event with rich PlaybackSnapshot must decode cleanly");
+        plugin
+            .event(ev, &mut host, 1_730_000_000_000)
+            .expect("plugin must handle v0.0.12 host event without error");
+    }
+}
